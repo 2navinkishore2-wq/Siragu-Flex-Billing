@@ -9,6 +9,7 @@ import { CustomerDetail } from './pages/CustomerDetail';
 import { Customers } from './pages/Customers';
 import { Dashboard } from './pages/Dashboard';
 import { Expenses } from './pages/Expenses';
+import { InvoiceDetail } from './pages/InvoiceDetail';
 import { Invoices } from './pages/Invoices';
 import { Ledger } from './pages/Ledger';
 import { NewBill } from './pages/NewBill';
@@ -44,9 +45,10 @@ function Root() {
           <Layout>
             <Routes>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/bill/new" element={<NewBill />} />
-              <Route path="/bill/:id/edit" element={<NewBill />} />
+              <Route path="/bill/new" element={<NewBill key="new" />} />
+              <Route path="/bill/:id/edit" element={<NewBill key="edit" />} />
               <Route path="/invoices" element={<Invoices />} />
+              <Route path="/invoices/:id" element={<InvoiceDetail />} />
               <Route path="/payments" element={<Payments />} />
               <Route path="/outstanding" element={<Outstanding />} />
               <Route path="/ledger" element={<Ledger />} />

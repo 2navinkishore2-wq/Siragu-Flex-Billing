@@ -5,7 +5,6 @@ import { formatDate, money } from '../lib/format';
 import type { Invoice } from '../lib/types';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
-import { InvoiceViewModal } from '../components/InvoiceActions';
 import {
   Badge,
   Button,
@@ -33,22 +32,13 @@ export function Invoices() {
   const [query, setQuery] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [openId, setOpenId] = useState<string | null>(params.get('open'));
   const [confirm, setConfirm] = useState<{ kind: 'cancel' | 'delete' | 'restore'; invoice: Invoice } | null>(null);
 
+  // Legacy links used ?open=<id>; the saved invoice now has its own page.
   useEffect(() => {
     const target = params.get('open');
-    if (target) setOpenId(target);
-  }, [params]);
-
-  const closeViewer = () => {
-    setOpenId(null);
-    if (params.get('open')) {
-      const next = new URLSearchParams(params);
-      next.delete('open');
-      setParams(next, { replace: true });
-    }
-  };
+    if (target) navigate(`/invoices/${target}`, { replace: true });
+  }, [params, navigate]);
 
   const rows = useMemo(() => {
     return invoices
@@ -82,8 +72,6 @@ export function Invoices() {
       balance: active.reduce((sum, row) => sum + Math.max(0, row.totals.balance), 0),
     };
   }, [rows]);
-
-  const openInvoice = invoices.find((invoice) => invoice.id === openId) || null;
 
   const doConfirm = () => {
     if (!confirm) return;
@@ -182,7 +170,7 @@ export function Invoices() {
               </thead>
               <tbody>
                 {rows.map(({ invoice, totals: rowTotals }) => (
-                  <tr key={invoice.id} className="clickable" onClick={() => setOpenId(invoice.id)}>
+                  <tr key={invoice.id} className="clickable" onClick={() => navigate(`/invoices/${invoice.id}`)}>
                     <td className="cell-strong">
                       {invoice.number}
                       <span className="cell-sub">{invoice.items.length} item{invoice.items.length === 1 ? '' : 's'}</span>
@@ -208,7 +196,7 @@ export function Invoices() {
                     </td>
                     <td onClick={(event) => event.stopPropagation()}>
                       <div className="row-actions">
-                        <IconButton label="View" icon="invoices" onClick={() => setOpenId(invoice.id)} />
+                        <IconButton label="View" icon="invoices" onClick={() => navigate(`/invoices/${invoice.id}`)} />
                         <IconButton
                           label="Edit"
                           icon="edit"
@@ -242,28 +230,6 @@ export function Invoices() {
           </div>
         )}
       </Card>
-
-      <InvoiceViewModal
-        invoice={openInvoice}
-        open={Boolean(openInvoice)}
-        onClose={closeViewer}
-        extraActions={
-          openInvoice ? (
-            <>
-              <Button
-                icon="edit"
-                disabled={readOnly || openInvoice.cancelled}
-                onClick={() => navigate(`/bill/${openInvoice.id}/edit`)}
-              >
-                Edit
-              </Button>
-              <Button icon="print" onClick={() => window.print()} className="hidden">
-                Print
-              </Button>
-            </>
-          ) : null
-        }
-      />
 
       <ConfirmDialog
         open={Boolean(confirm)}

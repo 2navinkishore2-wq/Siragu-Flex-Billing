@@ -10,6 +10,10 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: false,
   },
   plugins: {
+    FirebaseAuthentication: {
+      skipNativeAuth: true,
+      providers: ['google.com'],
+    },
     SplashScreen: {
       // The in-app animated splash is authoritative; the native one only
       // covers the cold-start gap so the user never sees a blank screen.

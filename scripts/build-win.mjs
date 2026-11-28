@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const owner = (process.env.GH_OWNER || 'your-github-account').trim();
+const owner = (process.env.GH_OWNER || '2navinkishore2-wq').trim();
 
 /**
  * Bake the Desktop OAuth client into the packaged app. The renderer never sees

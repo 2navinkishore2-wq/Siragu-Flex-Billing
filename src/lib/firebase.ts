@@ -159,7 +159,8 @@ export function authDiagnostics(): AuthDiagnostics {
  * skipNativeAuth keeps the Firebase JS SDK as the single source of session state,
  * so Firestore rules and session restore behave exactly like Windows and web.
  */
-async function signInOnAndroid(): Promise<boolean> {
+async function signInOnAndroid(): Promise<void> {
+  let idToken: string | undefined;
   try {
     const mod = await import('@capacitor-firebase/authentication');
     const api = mod.FirebaseAuthentication as unknown as {
@@ -168,19 +169,32 @@ async function signInOnAndroid(): Promise<boolean> {
       }>;
     };
     const result = await api.signInWithGoogle({ skipNativeAuth: true });
-    const idToken = result?.credential?.idToken;
-    if (!idToken) return false;
-    const bundle = await getFirebase();
-    if (!bundle) return false;
-    const credential = bundle.authApi.GoogleAuthProvider.credential(idToken);
-    await bundle.authApi.signInWithCredential(bundle.auth, credential);
-    return true;
+    idToken = result?.credential?.idToken;
   } catch (error) {
     const code = (error as { code?: string })?.code || '';
-    if (/cancel/i.test(code) || /cancel/i.test((error as Error)?.message || '')) {
+    const msg = (error as Error)?.message || '';
+    if (/cancel/i.test(code) || /cancel/i.test(msg) || /\b12501\b/.test(msg)) {
       throw new Error('Google sign-in was cancelled.');
     }
-    return false;
+    if (/\b10\b/.test(msg) || /DEVELOPER_ERROR/i.test(msg)) {
+      throw new Error(
+        'Google Sign-In configuration error (10): check that this APK signing SHA-1 and package com.siragu.flexbilling are registered in Firebase.',
+      );
+    }
+    throw new Error(msg ? `Android Google sign-in failed: ${msg}` : 'Android Google sign-in failed.');
+  }
+
+  if (!idToken) {
+    throw new Error('Google did not return an ID token. Check default_web_client_id in google-services.json.');
+  }
+
+  const bundle = await getFirebase();
+  if (!bundle) throw new Error('Firebase is not configured.');
+  try {
+    const credential = bundle.authApi.GoogleAuthProvider.credential(idToken);
+    await bundle.authApi.signInWithCredential(bundle.auth, credential);
+  } catch (error) {
+    throw new Error(describeAuthError(error));
   }
 }
 
@@ -209,11 +223,8 @@ export async function signInWithGoogle(): Promise<void> {
   }
 
   if (platformName() === 'android') {
-    const done = await signInOnAndroid();
-    if (done) return;
-    throw new Error(
-      'The Android Google account picker is not available in this build. Reinstall the APK built with google-services.json (see FIREBASE_SETUP.md), or use Preview mode.',
-    );
+    await signInOnAndroid();
+    return;
   }
 
   try {
@@ -240,6 +251,14 @@ export async function completeRedirectSignIn(): Promise<string | null> {
 }
 
 export async function signOutNow(): Promise<void> {
+  if (platformName() === 'android') {
+    try {
+      const mod = await import('@capacitor-firebase/authentication');
+      await mod.FirebaseAuthentication.signOut();
+    } catch {
+      /* ignore if native plugin signOut fails */
+    }
+  }
   const bundle = await getFirebase();
   if (!bundle) return;
   await bundle.authApi.signOut(bundle.auth);

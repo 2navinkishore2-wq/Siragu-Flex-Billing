@@ -1,34 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  BEADING_OPTIONS,
+  billSignature,
+  billValuesFromDuplicate,
+  billValuesFromInvoice,
+  emptyItemDraft,
+  freshBillValues,
+  freshItemDraft,
+  invoiceDetailPath,
+  isBillDirty,
+  type BillFormValues,
+  type BillTab,
+  type ItemDraft,
+} from '../lib/billing';
 import { computeSqft, customerAdvanceCredit, makeItem, round2 } from '../lib/calc';
-import { logoSrc } from '../lib/assets';
 import { WALK_IN_ID, WALK_IN_NAME } from '../lib/defaults';
-import { downloadInvoiceJpeg, downloadInvoicePdf, printInvoice, shareInvoiceJpeg } from '../lib/exporters';
-import { money, num, safeFileName, todayISO } from '../lib/format';
+import { money, num, todayISO } from '../lib/format';
 import type { Invoice, InvoiceItem, PaymentMethod } from '../lib/types';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
-import { Badge, Button, Field, Icon, IconButton, Input, Modal, Select, Textarea } from '../components/ui';
-import { InvoicePaper } from '../components/InvoicePaper';
+import { Button, ConfirmDialog, Field, Icon, IconButton, Input, Modal, Select, Textarea } from '../components/ui';
 
-type TabKey = 'flex' | 'star' | 'vinyl' | 'sunpack' | 'frame' | 'custom';
+type TabKey = BillTab;
+type Draft = ItemDraft;
 type AfterSave = 'stay' | 'print' | 'pdf' | 'jpeg' | 'share' | 'new';
 
-interface Draft {
-  editingId?: string;
-  name: string;
-  width: string;
-  height: string;
-  unit: 'ft' | 'in';
-  qty: string;
-  rate: string;
-  design: string;
-  frameId: string;
-  beading: string;
-  rememberRate: boolean;
-}
-
-const BEADING_OPTIONS = ['None', '1 inch', '1.5 inch', '2 inch', '2.5 inch', '3 inch'];
 const TAMIL: Record<string, string> = {
   Flex: 'ஃபிளக்ஸ்',
   Star: 'ஸ்டார்',
@@ -37,71 +34,60 @@ const TAMIL: Record<string, string> = {
   Frame: 'பிரேம்',
 };
 
-const emptyDraft = (): Draft => ({
-  name: '',
-  width: '',
-  height: '',
-  unit: 'ft',
-  qty: '1',
-  rate: '',
-  design: '',
-  frameId: '',
-  beading: 'None',
-  rememberRate: false,
-});
-
 export function NewBill() {
   const { id } = useParams();
   const [search] = useSearchParams();
   const from = search.get('from');
-  const { data, saveInvoice, readOnly, user } = useApp();
+  const { data, saveInvoice, readOnly } = useApp();
   const { push } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const { settings, categories, frames, customers, payments } = data;
   const symbol = settings.currencySymbol;
 
   const editing = id ? data.invoices.find((invoice) => invoice.id === id) : undefined;
   const source = from ? data.invoices.find((invoice) => invoice.id === from) : undefined;
-  const seed = editing || source;
 
-  const [date, setDate] = useState(editing?.date || todayISO());
-  const [customerId, setCustomerId] = useState(seed?.customerId || WALK_IN_ID);
-  const [customerName, setCustomerName] = useState(
-    seed && seed.customerId !== WALK_IN_ID ? seed.customerName : '',
-  );
-  const [customerPhone, setCustomerPhone] = useState(
-    seed && seed.customerId !== WALK_IN_ID ? seed.customerPhone : '',
-  );
-  const [customerAddress, setCustomerAddress] = useState(
-    seed && seed.customerId !== WALK_IN_ID ? seed.customerAddress : '',
-  );
+  // Computed once per mounted route. Editing loads the invoice, Duplicate
+  // copies only the customer and items, everything else starts blank.
+  const initialRef = useRef<BillFormValues | null>(null);
+  if (!initialRef.current) {
+    initialRef.current = editing
+      ? billValuesFromInvoice(editing, settings, categories, frames)
+      : source
+        ? billValuesFromDuplicate(source, settings, categories, frames)
+        : freshBillValues(settings, categories, frames);
+  }
+  const initial = initialRef.current;
+
+  const [date, setDate] = useState(initial.date);
+  const [customerId, setCustomerId] = useState(initial.customerId);
+  const [customerName, setCustomerName] = useState(initial.customerName);
+  const [customerPhone, setCustomerPhone] = useState(initial.customerPhone);
+  const [customerAddress, setCustomerAddress] = useState(initial.customerAddress);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerQuery, setCustomerQuery] = useState('');
-  const [items, setItems] = useState<InvoiceItem[]>(() =>
-    seed && seed.items.length
-      ? seed.items.map((item) => ({ ...item, id: crypto.randomUUID() }))
-      : [],
-  );
-  const [discount, setDiscount] = useState(String(editing?.discount ?? 0));
-  const [additional, setAdditional] = useState(String(editing?.additionalCharges ?? 0));
-  const [additionalLabel, setAdditionalLabel] = useState(editing?.additionalChargesLabel || '');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    editing?.paymentMethod || settings.defaultPaymentMethod,
-  );
-  const [notes, setNotes] = useState(editing?.notes || '');
-  const [collected, setCollected] = useState(String(editing?.paidAtBilling ?? 0));
-  const [useAdvance, setUseAdvance] = useState('0');
+  const [items, setItems] = useState<InvoiceItem[]>(initial.items);
+  const [discount, setDiscount] = useState(initial.discount);
+  const [additional, setAdditional] = useState(initial.additional);
+  const [additionalLabel, setAdditionalLabel] = useState(initial.additionalLabel);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(initial.paymentMethod);
+  const [notes, setNotes] = useState(initial.notes);
+  const [collected, setCollected] = useState(initial.collected);
+  const [useAdvance, setUseAdvance] = useState(initial.useAdvance);
 
-  const [tab, setTab] = useState<TabKey>('flex');
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [tab, setTab] = useState<TabKey>(initial.tab);
+  const [draft, setDraft] = useState<Draft>(initial.draft);
   const [itemError, setItemError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedInvoice, setSavedInvoice] = useState<Invoice | null>(null);
-  const [pendingAction, setPendingAction] = useState<Exclude<AfterSave, 'stay' | 'new'> | null>(null);
   const [rateUpdates, setRateUpdates] = useState<Record<string, number>>({});
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [resetToken, setResetToken] = useState(0);
   const skipTabReset = useRef(false);
   const savedSignature = useRef<string | null>(null);
-  const paperHostRef = useRef<HTMLDivElement>(null);
+  const baselineSignature = useRef<string>('');
+  const lastLocationKey = useRef(location.key);
 
   const categoryFor = (key: TabKey) => categories.find((category) => category.name.toLowerCase() === key);
   const activeCategory = tab === 'custom' ? undefined : categoryFor(tab);
@@ -131,12 +117,7 @@ export function NewBill() {
       return;
     }
     // Load the saved rate into the draft when the product tab changes.
-    if (tab === 'frame') {
-      const first = activeFrames[0];
-      setDraft({ ...emptyDraft(), frameId: first?.id || '', rate: first ? String(first.price) : '' });
-      return;
-    }
-    setDraft({ ...emptyDraft(), rate: categoryRate ? String(categoryRate) : '' });
+    setDraft(freshItemDraft(tab, categories, frames));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -172,14 +153,8 @@ export function NewBill() {
   }, [draft.width, draft.height, draft.qty, draft.rate, draft.unit, isSqftTab]);
 
   const resetDraft = (keepTab = true) => {
-    const nextTab = keepTab ? tab : 'flex';
-    if (nextTab === 'frame') {
-      const first = activeFrames[0];
-      setDraft({ ...emptyDraft(), frameId: first?.id || '', rate: first ? String(first.price) : '' });
-    } else {
-      const category = categoryFor(nextTab);
-      setDraft({ ...emptyDraft(), rate: category?.ratePerSqft ? String(category.ratePerSqft) : '' });
-    }
+    const nextTab = keepTab ? tab : freshBillValues(settings, categories, frames).tab;
+    setDraft(freshItemDraft(nextTab, categories, frames));
     if (!keepTab) setTab(nextTab);
     setItemError(null);
   };
@@ -362,7 +337,7 @@ export function NewBill() {
   // print/export buttons reuse an already-saved bill instead of writing a
   // second copy of the same bill.
   const formSignature = () =>
-    JSON.stringify({
+    billSignature({
       date,
       customerId,
       customerName,
@@ -388,7 +363,7 @@ export function NewBill() {
         resetForNewBill();
         return;
       }
-      if (after !== 'stay') setPendingAction(after);
+      navigate(invoiceDetailPath(savedInvoice.id, after === 'stay' ? null : after), { replace: true });
       return;
     }
 
@@ -430,68 +405,61 @@ export function NewBill() {
       resetForNewBill();
       return;
     }
-    if (after !== 'stay') setPendingAction(after);
+    // New Bill -> Save Bill -> dedicated saved invoice preview page.
+    navigate(invoiceDetailPath(result.invoice.id, after === 'stay' ? null : after), { replace: true });
   };
 
-  const resetForNewBill = () => {
-    setItems([]);
-    setDiscount('0');
-    setAdditional('0');
-    setAdditionalLabel('');
-    setNotes('');
-    setCollected('0');
-    setUseAdvance('0');
-    setDate(todayISO());
-    setCustomerId(WALK_IN_ID);
-    setCustomerName('');
-    setCustomerPhone('');
-    setCustomerAddress('');
-    setDraft(emptyDraft());
-    setTab('flex');
+  /** Clear every field, including the previous invoice id and form signature. */
+  const applyFreshBill = () => {
+    const fresh = freshBillValues(settings, categories, frames);
+    setItems(fresh.items);
+    setDiscount(fresh.discount);
+    setAdditional(fresh.additional);
+    setAdditionalLabel(fresh.additionalLabel);
+    setNotes(fresh.notes);
+    setCollected(fresh.collected);
+    setUseAdvance(fresh.useAdvance);
+    setDate(fresh.date);
+    setCustomerId(fresh.customerId);
+    setCustomerName(fresh.customerName);
+    setCustomerPhone(fresh.customerPhone);
+    setCustomerAddress(fresh.customerAddress);
+    setDraft(fresh.draft);
+    setTab(fresh.tab);
+    setPaymentMethod(fresh.paymentMethod);
     setRateUpdates({});
     setSavedInvoice(null);
     savedSignature.current = null;
     setError(null);
     setItemError(null);
+    setResetToken((value) => value + 1);
+  };
+
+  const resetForNewBill = () => {
+    applyFreshBill();
+    // Leave edit/duplicate URLs so the next save is a new invoice.
+    if (id || from) navigate('/bill/new', { replace: true });
   };
 
   useEffect(() => {
-    if (!savedInvoice || !pendingAction) return;
-    const action = pendingAction;
-    setPendingAction(null);
-    const timer = window.setTimeout(() => {
-      const node = paperHostRef.current?.querySelector<HTMLElement>('.paper');
-      if (!node) {
-        push('The bill is saved. The print preview could not be prepared — open it from Bill History.', 'warning');
-        return;
-      }
-      const baseName = `${savedInvoice.number}-${safeFileName(savedInvoice.customerName || 'customer')}`;
-      void (async () => {
-        try {
-          if (action === 'print') {
-            const result = printInvoice(node, settings, `${savedInvoice.number} · ${settings.businessNameEn}`);
-            push(result.message, result.ok ? 'success' : 'warning');
-            return;
-          }
-          if (action === 'share') {
-            const result = await shareInvoiceJpeg(node, `${baseName}.jpg`, `${savedInvoice.number} · ${settings.businessNameEn}`);
-            push(result.message, result.ok ? 'success' : 'error');
-            return;
-          }
-          const result =
-            action === 'pdf'
-              ? await downloadInvoicePdf(node, settings, `${baseName}.pdf`)
-              : await downloadInvoiceJpeg(node, `${baseName}.jpg`);
-          push(result.message, result.ok ? 'success' : 'error');
-        } catch (printError) {
-          // Never surface this as a failed save: the invoice already exists.
-          push(`The bill is saved, but ${action} failed: ${(printError as Error).message}`, 'warning');
-        }
-      })();
-    }, 260);
-    return () => window.clearTimeout(timer);
+    baselineSignature.current = formSignature();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedInvoice, pendingAction]);
+  }, [resetToken]);
+
+  // Clicking "New Bill" in the sidebar while this form is already open pushes a
+  // new history entry without remounting the page. Reset it explicitly, but ask
+  // first when the current draft has unsaved changes.
+  useEffect(() => {
+    if (location.key === lastLocationKey.current) return;
+    lastLocationKey.current = location.key;
+    if (location.pathname !== '/bill/new' || id || from) return;
+    if (isBillDirty(formSignature(), baselineSignature.current)) {
+      setDiscardOpen(true);
+      return;
+    }
+    applyFreshBill();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
 
   /* -------------------------------- render ------------------------------- */
   return (
@@ -525,30 +493,6 @@ export function NewBill() {
           <div>
             <strong>Please fix this before saving</strong>
             <p>{error}</p>
-          </div>
-        </div>
-      ) : null}
-
-      {savedInvoice ? (
-        <div className="alert alert-success saved-banner">
-          <Icon name="check" />
-          <div>
-            <strong>Bill {savedInvoice.number} saved</strong>
-            <p>It is safe in Bill History. Printing or sharing can be retried without affecting the bill.</p>
-          </div>
-          <div className="row">
-            <Button size="sm" icon="print" onClick={() => setPendingAction('print')}>
-              Print
-            </Button>
-            <Button size="sm" icon="download" onClick={() => setPendingAction('pdf')}>
-              PDF
-            </Button>
-            <Button size="sm" icon="refresh" onClick={resetForNewBill}>
-              New bill
-            </Button>
-            <Button size="sm" onClick={() => navigate(`/invoices?open=${savedInvoice.id}`)}>
-              Open bill
-            </Button>
           </div>
         </div>
       ) : null}
@@ -1057,22 +1001,18 @@ export function NewBill() {
         </div>
       </Modal>
 
-      {savedInvoice ? (
-        <div className="print-stage" aria-hidden="true" ref={paperHostRef}>
-          <InvoicePaper
-            invoice={savedInvoice}
-            settings={settings}
-            payments={payments}
-            logoUrl={logoSrc(settings)}
-          />
-        </div>
-      ) : null}
-
-      {savedInvoice ? (
-        <span className="sr-only">
-          Bill saved for {savedInvoice.customerName} by {user?.displayName || 'user'}
-        </span>
-      ) : null}
+      <ConfirmDialog
+        open={discardOpen}
+        title="Discard this unsaved bill?"
+        message="The customer, items, dimensions and payment details you entered will be cleared so a fresh bill can start."
+        confirmLabel="Discard and start new"
+        tone="danger"
+        onConfirm={() => {
+          setDiscardOpen(false);
+          applyFreshBill();
+        }}
+        onCancel={() => setDiscardOpen(false)}
+      />
     </div>
   );
 }

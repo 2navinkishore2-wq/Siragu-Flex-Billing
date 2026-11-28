@@ -9,8 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import { loadBundledLogo } from '../lib/assets';
-import { customerAdvanceCredit, invoiceTotals, recomputeItem, round2 } from '../lib/calc';
-import { emptyAppData, hydrate, WALK_IN_ID, WALK_IN_NAME } from '../lib/defaults';
+import { saveInvoiceData, type InvoiceInput } from '../lib/billing';
+import { invoiceTotals, round2 } from '../lib/calc';
+import { emptyAppData, hydrate, WALK_IN_ID } from '../lib/defaults';
 import {
   completeRedirectSignIn,
   isFirebaseConfigured,
@@ -46,24 +47,7 @@ import type {
 export type AppMode = 'loading' | 'signed-out' | 'preview' | 'ready';
 export type SyncState = 'off' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
-export interface InvoiceInput {
-  id?: string;
-  date: string;
-  customerId: string;
-  customerName: string;
-  customerPhone: string;
-  customerAddress: string;
-  items: InvoiceItem[];
-  discount: number;
-  additionalCharges: number;
-  additionalChargesLabel: string;
-  paymentMethod: PaymentMethod;
-  notes: string;
-  collectedNow: number;
-  useAdvance: number;
-  /** Rates the owner chose to remember for a category while billing. */
-  saveRates?: { categoryId: string; rate: number }[];
-}
+export type { InvoiceInput };
 
 export interface PaymentInput {
   customerId: string;
@@ -402,173 +386,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveInvoice = useCallback(
     (input: InvoiceInput): ActionResult => {
       if (readOnlyRef.current) return { ok: false, error: 'Preview mode is read-only.' };
-      const current = dataRef.current;
-      const now = Date.now();
-
-      const items = (input.items || []).map((item) => recomputeItem(item));
-      if (!items.length) return { ok: false, error: 'Add at least one item to the bill.' };
-      for (const item of items) {
-        if (!item.productName.trim()) return { ok: false, error: 'Every item needs a product name.' };
-        if (!Number.isFinite(item.width) || !Number.isFinite(item.height) || item.width <= 0 || item.height <= 0) {
-          return { ok: false, error: `Enter a valid width and height for "${item.productName}".` };
-        }
-        if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-          return { ok: false, error: `Enter a quantity of at least 1 for "${item.productName}".` };
-        }
-        if (!Number.isFinite(item.rate) || item.rate <= 0) {
-          return {
-            ok: false,
-            error: `Rate is missing for "${item.productName}". Enter the rate before saving.`,
-          };
-        }
+      const result = saveInvoiceData(dataRef.current, input);
+      if (!result.ok || !result.data || !result.invoice) {
+        return { ok: false, error: result.error || 'The bill could not be saved.' };
       }
-
-      let customers = [...current.customers];
-      let customer = customers.find((entry) => entry.id === input.customerId);
-      const typedName = input.customerName.trim();
-      const typedPhone = input.customerPhone.trim();
-      const wantsRecord = Boolean(typedName || typedPhone);
-      if (!customer && (input.customerId !== WALK_IN_ID || wantsRecord)) {
-        if (!typedName) return { ok: false, error: 'Select or enter a customer name, or bill as a walk-in customer.' };
-        const existing = typedPhone
-          ? customers.find((entry) => entry.phone.replace(/\s+/g, '') === typedPhone.replace(/\s+/g, ''))
-          : undefined;
-        if (existing) {
-          customer = existing;
-        } else {
-          customer = {
-            id: crypto.randomUUID(),
-            name: typedName,
-            phone: typedPhone,
-            address: input.customerAddress.trim(),
-            notes: '',
-            createdAt: now,
-            updatedAt: now,
-          };
-          customers = [...customers, customer];
-        }
-      }
-      // A pure walk-in bill keeps no customer record, exactly like the counter app.
-      const customerId = customer ? customer.id : WALK_IN_ID;
-      const customerName = customer ? customer.name : typedName || WALK_IN_NAME;
-      const customerPhone = customer ? customer.phone : typedPhone;
-      const customerAddress = customer ? customer.address : input.customerAddress.trim();
-
-      const existingInvoice = input.id ? current.invoices.find((invoice) => invoice.id === input.id) : undefined;
-      if (input.id && !existingInvoice) return { ok: false, error: 'That invoice no longer exists.' };
-
-      let settings = { ...current.settings };
-      let number = existingInvoice?.number;
-      if (!existingInvoice) {
-        let candidate = settings.nextInvoiceNumber;
-        const used = new Set(current.invoices.map((invoice) => invoice.number));
-        let nextNumber = `${settings.invoicePrefix || 'SF'}-${String(candidate).padStart(4, '0')}`;
-        while (used.has(nextNumber)) {
-          candidate += 1;
-          nextNumber = `${settings.invoicePrefix || 'SF'}-${String(candidate).padStart(4, '0')}`;
-        }
-        number = nextNumber;
-        settings = { ...settings, nextInvoiceNumber: candidate + 1 };
-      }
-
-      const subTotal = round2(items.reduce((sum, item) => sum + item.amount, 0));
-      const discount = Math.max(0, Number(input.discount) || 0);
-      const additional = Math.max(0, Number(input.additionalCharges) || 0);
-      const grandTotal = round2(Math.max(0, subTotal - discount + additional));
-
-      let payments = current.payments.filter((payment) => {
-        if (!existingInvoice) return true;
-        if (payment.appliedInvoiceId === existingInvoice.id) return false;
-        return !(payment.invoiceId === existingInvoice.id && payment.source === 'invoice');
-      });
-
-      const availableAdvance = customerAdvanceCredit(customerId, payments);
-      const advanceApplied = round2(Math.min(Math.max(0, Number(input.useAdvance) || 0), availableAdvance));
-      const collected = round2(Math.min(Math.max(0, Number(input.collectedNow) || 0), Math.max(0, grandTotal - advanceApplied)));
-
-      const newPayments: Payment[] = [];
-      if (collected > 0) {
-        newPayments.push({
-          id: crypto.randomUUID(),
-          invoiceId: existingInvoice?.id || '',
-          customerId,
-          amount: collected,
-          method: input.paymentMethod,
-          date: input.date || todayISO(),
-          note: 'Collected at billing',
-          source: 'invoice',
-          createdAt: now,
-        });
-      }
-
-      const invoice: Invoice = {
-        id: existingInvoice?.id || crypto.randomUUID(),
-        number: number || 'SF-0001',
-        date: input.date || todayISO(),
-        customerId,
-        customerName,
-        customerPhone,
-        customerAddress,
-        items,
-        subTotal,
-        discount,
-        additionalCharges: additional,
-        additionalChargesLabel: input.additionalChargesLabel || '',
-        grandTotal,
-        advanceApplied,
-        paidAtBilling: collected,
-        paymentMethod: input.paymentMethod,
-        notes: input.notes || '',
-        cancelled: false,
-        createdAt: existingInvoice?.createdAt || now,
-        updatedAt: now,
-      };
-
-      for (const payment of newPayments) payment.invoiceId = invoice.id;
-
-      if (advanceApplied > 0) {
-        newPayments.push({
-          id: crypto.randomUUID(),
-          invoiceId: invoice.id,
-          customerId,
-          amount: advanceApplied,
-          method: 'advance',
-          date: invoice.date,
-          note: 'Advance adjusted to this bill',
-          source: 'advance-adjust',
-          appliedInvoiceId: invoice.id,
-          createdAt: now,
-        });
-        newPayments.push({
-          id: crypto.randomUUID(),
-          invoiceId: null,
-          customerId,
-          amount: -advanceApplied,
-          method: 'advance',
-          date: invoice.date,
-          note: `Advance used on ${invoice.number}`,
-          source: 'advance-adjust',
-          appliedInvoiceId: invoice.id,
-          createdAt: now,
-        });
-      }
-
-      payments = [...payments, ...newPayments];
-
-      let categories = current.categories;
-      if (input.saveRates?.length) {
-        categories = categories.map((category) => {
-          const match = input.saveRates?.find((entry) => entry.categoryId === category.id);
-          return match ? { ...category, ratePerSqft: round2(match.rate) } : category;
-        });
-      }
-
-      const invoices = existingInvoice
-        ? current.invoices.map((entry) => (entry.id === invoice.id ? invoice : entry))
-        : [invoice, ...current.invoices];
-
-      commit({ ...current, settings, customers, invoices, payments, categories });
-      return { ok: true, invoice, customer };
+      commit(result.data);
+      return { ok: true, invoice: result.invoice, customer: result.customer };
     },
     [commit],
   );

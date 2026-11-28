@@ -93,7 +93,9 @@ export function Layout({ children }: { children: ReactNode }) {
     TITLES[location.pathname] ||
     (location.pathname.startsWith('/bill/')
       ? { title: 'Edit Bill', sub: 'Saved invoices keep their original rates' }
-      : location.pathname.startsWith('/customers/')
+      : location.pathname.startsWith('/invoices/')
+        ? { title: 'Saved Invoice', sub: 'Print, export, collect payment or cancel' }
+        : location.pathname.startsWith('/customers/')
         ? { title: 'Customer Ledger', sub: 'Statement for one customer' }
         : { title: 'Siragu Flex Billing', sub: '' });
 
