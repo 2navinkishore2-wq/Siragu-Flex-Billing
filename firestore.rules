@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Shared SK Flex Billing project (sk-flex-billing).
+//
+// This file is the MERGED rule set: the existing SK Flex / Kalai Digital rules
+// below are preserved exactly as they are, and the Siragu Flex Billing rules are
+// added as a separate namespace. Deploying it never widens or removes an
+// existing permission.
+//
+// Isolation model
+//   SK Flex / Kalai Digital : users/{uid}/...
+//   Siragu Flex Billing     : apps/siragu-flex/accounts/{uid}/...
+// Both trees are readable and writable only by the signed-in account that owns
+// them, so the same Google account can use all three apps without any app
+// seeing another app's business data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------------
+    // Existing SK Flex / Kalai Digital rules - unchanged.
+    // Every user's data lives under /users/{userId}/... and is accessible
+    // ONLY to that signed-in user. User A can never read or write
+    // User B's data.
+    // ---------------------------------------------------------------------
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Allow reading your own profile document.
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ---------------------------------------------------------------------
+    // Siragu Flex Billing - separate namespace.
+    // Siragu Flex Billing documents: apps/siragu-flex/accounts/{uid}/app/main
+    // (plus any future sub-collections under the same account).
+    // ---------------------------------------------------------------------
+    match /apps/siragu-flex/accounts/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Nothing else under /apps is reachable by any client.
+    match /apps/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Default deny for every other path in the shared project.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

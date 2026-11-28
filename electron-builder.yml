@@ -1,0 +1,37 @@
+appId: com.siragu.flexbilling
+productName: Siragu Flex Billing
+copyright: Copyright © 2026 Siragu Digital Printing
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - electron/**/*
+  - build/icon.png
+  - build/icon.ico
+  - package.json
+  - "!**/*.map"
+asarUnpack:
+  - build/**/*
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Siragu-Flex-Billing-${version}-Setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Siragu Flex Billing
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: 2navinkishore2-wq
+  repo: Siragu-Flex-Billing
+  releaseType: release
