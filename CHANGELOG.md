@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.2 – Google session now survives app restarts
+
+Fixed the login loop where the Windows EXE asked for Google sign-in on every
+launch even though the account was still signed in.
+
+### Fix
+- The packaged app is now always served from one fixed loopback origin
+  (`http://localhost:47615`) instead of a fresh random port each start. Firebase
+  Auth keeps the session in localStorage/IndexedDB, which are scoped per origin,
+  so the changing port hid the previous session and forced a new sign-in.
+- The Android WebView origin is pinned explicitly (`https://localhost`) for the
+  same reason.
+- Nothing else changed: same Firebase project, same OAuth clients, same data,
+  same UI, same billing logic. Signing in once after installing 1.0.2 is enough;
+  from then on the session is restored until Logout or revocation.
+
 ## 1.0.1 – UI redesign, unified pricing, Google sign-in
 
 Screens now follow the Kalai Digital layout while keeping the Siragu name, logo,

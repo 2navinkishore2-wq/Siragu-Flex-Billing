@@ -4,6 +4,12 @@ const config: CapacitorConfig = {
   appId: 'com.siragu.flexbilling',
   appName: 'Siragu Flex Billing',
   webDir: 'dist',
+  // Pinned so the WebView origin never changes between launches: Firebase Auth
+  // restores the signed-in user from localStorage, which is per-origin.
+  server: {
+    androidScheme: 'https',
+    hostname: 'localhost',
+  },
   android: {
     allowMixedContent: false,
     captureInput: true,

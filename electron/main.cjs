@@ -9,6 +9,16 @@ const { URL } = require('node:url');
 
 const isDev = Boolean(process.env.SIRAGU_DEV_URL);
 const APP_ORIGIN = 'http://localhost';
+/*
+ * Fixed loopback port, on purpose. Firebase Auth keeps the signed-in user in
+ * localStorage, and localStorage/IndexedDB are scoped per origin. Serving the
+ * app from a random port (the old `listen(0)`) gave every launch a new origin,
+ * so the previous session was never found and the Google login page appeared
+ * on every start. A stable port keeps the origin identical across restarts,
+ * so Firebase restores the session by itself.
+ */
+const APP_PORT = 47615;
+const APP_PORT_FALLBACKS = [47616, 47617, 47618, 47619];
 let mainWindow = null;
 let staticServer = null;
 let serverPort = 0;
@@ -35,36 +45,61 @@ const MIME = {
   '.ttf': 'font/ttf',
 };
 
-function startStaticServer() {
+function serveStatic(req, res) {
   const distDir = path.join(__dirname, '..', 'dist');
-  return new Promise((resolve, reject) => {
-    staticServer = http.createServer((req, res) => {
-      try {
-        const url = new URL(req.url, `${APP_ORIGIN}:${serverPort}`);
-        let filePath = path.join(distDir, decodeURIComponent(url.pathname));
-        if (!filePath.startsWith(distDir)) {
-          res.writeHead(403).end('Forbidden');
-          return;
-        }
-        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-          filePath = path.join(distDir, 'index.html');
-        }
-        const body = fs.readFileSync(filePath);
-        res.writeHead(200, {
-          'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
-          'Cache-Control': 'no-cache',
-        });
-        res.end(body);
-      } catch (error) {
-        res.writeHead(500).end(String(error));
-      }
+  try {
+    const url = new URL(req.url, `${APP_ORIGIN}:${serverPort}`);
+    let filePath = path.join(distDir, decodeURIComponent(url.pathname));
+    if (!filePath.startsWith(distDir)) {
+      res.writeHead(403).end('Forbidden');
+      return;
+    }
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(distDir, 'index.html');
+    }
+    const body = fs.readFileSync(filePath);
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
     });
-    staticServer.on('error', reject);
-    staticServer.listen(0, '127.0.0.1', () => {
-      serverPort = staticServer.address().port;
-      resolve(serverPort);
+    res.end(body);
+  } catch (error) {
+    res.writeHead(500).end(String(error));
+  }
+}
+
+function listenOn(port) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(serveStatic);
+    const onError = (error) => {
+      server.close(() => reject(error));
+    };
+    server.once('error', onError);
+    server.listen(port, '127.0.0.1', () => {
+      server.removeListener('error', onError);
+      resolve(server);
     });
   });
+}
+
+async function startStaticServer() {
+  for (const port of [APP_PORT, ...APP_PORT_FALLBACKS]) {
+    try {
+      staticServer = await listenOn(port);
+      serverPort = staticServer.address().port;
+      console.log(`[siragu] serving the app at ${APP_ORIGIN}:${serverPort}`);
+      return serverPort;
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE') throw error;
+      console.warn(`[siragu] port ${port} is busy, trying the next stable port`);
+    }
+  }
+  // Last resort so the app still opens. A changed origin means this launch may
+  // need a fresh Google sign-in, so this path is logged loudly.
+  staticServer = await listenOn(0);
+  serverPort = staticServer.address().port;
+  console.warn(`[siragu] no stable port was free; serving at ${APP_ORIGIN}:${serverPort}`);
+  return serverPort;
 }
 
 function appUrl() {
@@ -414,17 +449,23 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(async () => {
-    if (!isDev) await startStaticServer();
-    // The production window has no File/Edit/View/Help menu bar.
-    Menu.setApplicationMenu(isDev ? buildMenu() : null);
-    createWindow();
-    setupUpdater();
+  app
+    .whenReady()
+    .then(async () => {
+      if (!isDev) await startStaticServer();
+      // The production window has no File/Edit/View/Help menu bar.
+      Menu.setApplicationMenu(isDev ? buildMenu() : null);
+      createWindow();
+      setupUpdater();
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      });
+    })
+    .catch((error) => {
+      dialog.showErrorBox('Siragu Flex Billing could not start', String(error?.message || error));
+      app.quit();
     });
-  });
 
   app.on('window-all-closed', () => {
     if (staticServer) staticServer.close();

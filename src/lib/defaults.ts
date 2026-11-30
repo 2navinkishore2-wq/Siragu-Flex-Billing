@@ -1,6 +1,6 @@
 import type { AppData, Category, Product, Settings } from './types';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.0.2';
 export const SCHEMA_VERSION = 1;
 
 /** Pseudo customer id used for walk-in bills that must not create a customer record. */
