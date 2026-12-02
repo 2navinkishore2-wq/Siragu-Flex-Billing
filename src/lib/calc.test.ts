@@ -77,6 +77,7 @@ const baseData = (): AppData => ({
   invoices: [],
   payments: [],
   expenses: [],
+  fixedSizes: [],
   meta: { createdAt: 1, updatedAt: 1, deviceId: 'test' },
 });
 

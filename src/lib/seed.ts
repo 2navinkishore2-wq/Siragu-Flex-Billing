@@ -95,10 +95,12 @@ export function previewData(): AppData {
     }),
   ];
 
+  // The first bill is dated today so Preview mode demonstrates the Cash in Hand
+  // card and the Daily Owner Report with real-looking numbers.
   const invoice1 = {
     id: 'demo-i1',
     number: 'SF-0001',
-    date: iso(2),
+    date: iso(0),
     customerId: customers[0].id,
     customerName: customers[0].name,
     customerPhone: customers[0].phone,
@@ -114,8 +116,8 @@ export function previewData(): AppData {
     paymentMethod: 'cash' as const,
     notes: 'Sample bill',
     cancelled: false,
-    createdAt: now - 2 * day,
-    updatedAt: now - 2 * day,
+    createdAt: now,
+    updatedAt: now,
   };
 
   const invoice2 = {
@@ -185,10 +187,38 @@ export function previewData(): AppData {
         customerId: customers[0].id,
         amount: 1000,
         method: 'cash' as const,
-        date: iso(2),
+        date: iso(0),
         note: 'At billing',
         source: 'invoice' as const,
-        createdAt: now - 2 * day,
+        createdAt: now,
+      },
+    ],
+    // Sample fixed sizes (saved prices live only in Preview mode — the real
+    // account starts empty and every price is entered by the owner).
+    fixedSizes: [
+      {
+        id: 'demo-fs1',
+        categoryId: flex.id,
+        name: 'Standard banner (Sample)',
+        width: 10,
+        height: 10,
+        unit: 'ft' as const,
+        price: 1500,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'demo-fs2',
+        categoryId: categories[2].id,
+        name: 'Sticker (Sample)',
+        width: 4,
+        height: 3,
+        unit: 'ft' as const,
+        price: 300,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
       },
     ],
     expenses: [
@@ -198,6 +228,17 @@ export function previewData(): AppData {
         category: 'Ink',
         description: 'Sample expense',
         amount: 850,
+        method: 'cash' as const,
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'demo-e2',
+        date: iso(0),
+        category: 'Tea',
+        description: 'Evening tea for the shop',
+        amount: 100,
         method: 'cash' as const,
         note: '',
         createdAt: now,

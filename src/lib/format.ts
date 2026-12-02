@@ -1,3 +1,5 @@
+import { istToday } from './period';
+
 const inr = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -13,8 +15,9 @@ export function moneyInt(value: number, symbol = '₹'): string {
   return `${symbol}${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(safe)}`;
 }
 
+/** Today's business date in Asia/Kolkata (never UTC). */
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return istToday();
 }
 
 export function formatDate(iso: string): string {

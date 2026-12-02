@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { money } from '../lib/format';
-import type { DimensionUnit, FramePrice } from '../lib/types';
+import type { DimensionUnit, FixedSize, FramePrice } from '../lib/types';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
 import {
@@ -37,10 +37,21 @@ interface FrameDraft {
 const emptyFrame: FrameDraft = { width: '', height: '', unit: 'in', price: '' };
 const SQFT_ORDER = ['flex', 'star', 'vinyl', 'sunpack'];
 
+interface FixedDraft {
+  id?: string;
+  categoryId: string;
+  name: string;
+  width: string;
+  height: string;
+  unit: DimensionUnit;
+  price: string;
+  active: boolean;
+}
+
 export function Products() {
-  const { data, applyCategoryRates, upsertFrame, deleteFrame, readOnly } = useApp();
+  const { data, applyCategoryRates, upsertFrame, deleteFrame, upsertFixedSize, deleteFixedSize, readOnly } = useApp();
   const { push } = useToast();
-  const { categories, frames, settings } = data;
+  const { categories, frames, settings, fixedSizes } = data;
   const symbol = settings.currencySymbol;
 
   const sqftCategories = useMemo(
@@ -59,6 +70,13 @@ export function Products() {
   const [draft, setDraft] = useState<FrameDraft | null>(null);
   const [frameFormError, setFrameFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<FramePrice | null>(null);
+
+  // Fixed-size price lists: one independent list per printing product.
+  const [fixedCategoryId, setFixedCategoryId] = useState('');
+  const [fixedQuery, setFixedQuery] = useState('');
+  const [fixedDraft, setFixedDraft] = useState<FixedDraft | null>(null);
+  const [fixedFormError, setFixedFormError] = useState<string | null>(null);
+  const [confirmFixedDelete, setConfirmFixedDelete] = useState<FixedSize | null>(null);
 
   useEffect(() => {
     setRows(
@@ -190,6 +208,86 @@ export function Products() {
     setConfirmDelete(null);
   };
 
+  useEffect(() => {
+    if (!fixedCategoryId && sqftCategories[0]) setFixedCategoryId(sqftCategories[0].id);
+  }, [sqftCategories, fixedCategoryId]);
+
+  const activeFixedCategory = sqftCategories.find((category) => category.id === fixedCategoryId) || sqftCategories[0];
+
+  const fixedRows = useMemo(() => {
+    const needle = fixedQuery.trim().toLowerCase();
+    return fixedSizes
+      .filter((entry) => (activeFixedCategory ? entry.categoryId === activeFixedCategory.id : true))
+      .filter((entry) => {
+        if (!needle) return true;
+        const size = `${entry.width}x${entry.height} ${entry.unit}`.toLowerCase();
+        return entry.name.toLowerCase().includes(needle) || size.includes(needle) || needle === entry.unit;
+      })
+      .sort((a, b) => a.width - b.width || a.height - b.height || a.price - b.price);
+  }, [fixedSizes, activeFixedCategory, fixedQuery]);
+
+  const openNewFixed = () => {
+    setFixedFormError(null);
+    setFixedDraft({
+      categoryId: activeFixedCategory?.id || '',
+      name: '',
+      width: '',
+      height: '',
+      unit: 'ft',
+      price: '',
+      active: true,
+    });
+  };
+
+  const openEditFixed = (entry: FixedSize) => {
+    setFixedFormError(null);
+    setFixedDraft({
+      id: entry.id,
+      categoryId: entry.categoryId,
+      name: entry.name,
+      width: String(entry.width),
+      height: String(entry.height),
+      unit: entry.unit,
+      price: String(entry.price),
+      active: entry.active,
+    });
+  };
+
+  const saveFixed = () => {
+    if (!fixedDraft) return;
+    setFixedFormError(null);
+    if (!fixedDraft.categoryId) {
+      setFixedFormError('Choose the product this fixed size belongs to.');
+      return;
+    }
+    const result = upsertFixedSize({
+      id: fixedDraft.id,
+      categoryId: fixedDraft.categoryId,
+      name: fixedDraft.name,
+      width: Number(fixedDraft.width),
+      height: Number(fixedDraft.height),
+      unit: fixedDraft.unit,
+      price: Number(fixedDraft.price),
+      active: fixedDraft.active,
+    });
+    if (!result.ok) {
+      setFixedFormError(result.error || 'This fixed size could not be saved.');
+      return;
+    }
+    push(fixedDraft.id ? 'Fixed size updated.' : 'Fixed size added.', 'success');
+    setFixedDraft(null);
+  };
+
+  const doDeleteFixed = () => {
+    if (!confirmFixedDelete) return;
+    const result = deleteFixedSize(confirmFixedDelete.id);
+    if (!result.ok) push(result.error || 'Could not delete the fixed size.', 'error');
+    else push('Fixed size deleted. Saved bills keep the price they were billed at.', 'success');
+    setConfirmFixedDelete(null);
+  };
+
+  const categoryNameOf = (id: string) => categories.find((category) => category.id === id)?.name || 'Product';
+
   const sortedFrames = [...frames].sort((a, b) => a.width - b.width || a.height - b.height);
   const dirty = rows.some((row) => {
     const saved = row.savedRate ? String(row.savedRate) : '';
@@ -280,6 +378,118 @@ export function Products() {
           </Button>
           <p className="small muted">Line total = width × height × rate × quantity. No minimum area, no hidden basis.</p>
         </div>
+      </Card>
+
+      <Card
+        title="Fixed Size Price List / நிலையான அளவு விலைப்பட்டியல்"
+        subtitle="Saved per-piece prices for Flex, Star, Vinyl and Sunpack. Each product keeps its own list; normal square-foot pricing stays available."
+        actions={
+          <Button icon="plus" size="sm" onClick={openNewFixed} disabled={readOnly || !sqftCategories.length}>
+            Add fixed size
+          </Button>
+        }
+      >
+        <div className="toolbar">
+          <Field label="Product">
+            <Select
+              value={activeFixedCategory?.id || ''}
+              onChange={(event) => setFixedCategoryId(event.target.value)}
+              aria-label="Product for fixed sizes"
+            >
+              {sqftCategories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Search saved sizes" className="toolbar-grow">
+            <Input
+              value={fixedQuery}
+              onChange={(event) => setFixedQuery(event.target.value)}
+              placeholder="Search preset name or size, e.g. 10x10"
+            />
+          </Field>
+          <Button
+            size="sm"
+            icon="plus"
+            variant="primary"
+            onClick={openNewFixed}
+            disabled={readOnly || !sqftCategories.length}
+            style={{ alignSelf: 'flex-end' }}
+          >
+            Add fixed size
+          </Button>
+        </div>
+
+        {fixedRows.length === 0 ? (
+          <EmptyState
+            icon="products"
+            title={`No fixed sizes for ${activeFixedCategory?.name || 'this product'}`}
+            message="Add your own width, height and fixed price per piece. Nothing is pre-filled and no default rate is created."
+            action={
+              !readOnly ? (
+                <Button variant="primary" icon="plus" onClick={openNewFixed}>
+                  Add fixed size
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Preset name</th>
+                  <th>Width</th>
+                  <th>Height</th>
+                  <th>Unit</th>
+                  <th className="num">Fixed price / piece</th>
+                  <th>Status</th>
+                  <th>Edit</th>
+                  <th>Delete</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fixedRows.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="cell-strong">{categoryNameOf(entry.categoryId)}</td>
+                    <td>{entry.name || '—'}</td>
+                    <td className="cell-strong">{entry.width}</td>
+                    <td className="cell-strong">{entry.height}</td>
+                    <td>{entry.unit === 'in' ? 'Inch' : entry.unit === 'ft' ? 'Feet' : entry.unit}</td>
+                    <td className="num cell-strong">{money(entry.price, symbol)}</td>
+                    <td>
+                      <Badge tone={entry.active ? 'success' : 'neutral'}>{entry.active ? 'Active' : 'Inactive'}</Badge>
+                    </td>
+                    <td>
+                      <IconButton
+                        label={`Edit ${entry.width}×${entry.height} ${entry.unit}`}
+                        icon="edit"
+                        disabled={readOnly}
+                        onClick={() => openEditFixed(entry)}
+                      />
+                    </td>
+                    <td>
+                      <IconButton
+                        label={`Delete ${entry.width}×${entry.height} ${entry.unit}`}
+                        icon="trash"
+                        tone="danger"
+                        disabled={readOnly}
+                        onClick={() => setConfirmFixedDelete(entry)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="small muted" style={{ marginTop: 10 }}>
+          Fixed price amount = fixed price per piece × quantity. Square feet are not charged again. Bills already saved keep
+          their own captured price when a preset is edited later.
+        </p>
       </Card>
 
       <Card
@@ -458,6 +668,110 @@ export function Products() {
           </div>
         ) : null}
       </Modal>
+
+      <Modal
+        open={Boolean(fixedDraft)}
+        title={fixedDraft?.id ? 'Edit fixed size' : 'Add fixed size'}
+        subtitle="Product, size and the fixed selling price per piece — duplicates for the same product are refused"
+        onClose={() => setFixedDraft(null)}
+        footer={
+          <>
+            <Button onClick={() => setFixedDraft(null)}>Cancel</Button>
+            <Button variant="primary" icon="check" onClick={saveFixed} disabled={readOnly}>
+              Save fixed size
+            </Button>
+          </>
+        }
+      >
+        {fixedFormError ? (
+          <div className="alert alert-danger" style={{ marginBottom: 14 }}>
+            <Icon name="about" />
+            <span>{fixedFormError}</span>
+          </div>
+        ) : null}
+        {fixedDraft ? (
+          <div className="form-grid">
+            <Field label="Product category">
+              <Select
+                value={fixedDraft.categoryId}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, categoryId: event.target.value })}
+              >
+                {sqftCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Preset name (optional)">
+              <Input
+                value={fixedDraft.name}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, name: event.target.value })}
+                placeholder="e.g. Standard banner"
+              />
+            </Field>
+            <Field label="Width">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={fixedDraft.width}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, width: event.target.value })}
+                placeholder="0"
+                autoFocus
+              />
+            </Field>
+            <Field label="Height">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={fixedDraft.height}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, height: event.target.value })}
+                placeholder="0"
+              />
+            </Field>
+            <Field label="Unit">
+              <Select
+                value={fixedDraft.unit}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, unit: event.target.value as DimensionUnit })}
+              >
+                <option value="ft">Feet</option>
+                <option value="in">Inch</option>
+              </Select>
+            </Field>
+            <Field label={`Fixed selling price per piece (${symbol})`}>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={fixedDraft.price}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, price: event.target.value })}
+                placeholder="0.00"
+              />
+            </Field>
+            <label className="check-row span-2">
+              <input
+                type="checkbox"
+                checked={fixedDraft.active}
+                disabled={readOnly}
+                onChange={(event) => setFixedDraft({ ...fixedDraft, active: event.target.checked })}
+              />
+              <span>Active — show this fixed size in the New Bill selector</span>
+            </label>
+          </div>
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmFixedDelete)}
+        title={`Delete fixed size ${confirmFixedDelete ? `${confirmFixedDelete.width}×${confirmFixedDelete.height} ${confirmFixedDelete.unit}` : ''}?`}
+        message="Saved bills keep the price they were billed at. Only future bills lose this preset."
+        confirmLabel="Delete fixed size"
+        tone="danger"
+        onConfirm={doDeleteFixed}
+        onCancel={() => setConfirmFixedDelete(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}

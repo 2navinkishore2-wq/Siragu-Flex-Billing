@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { loadBundledLogo } from '../lib/assets';
 import { saveInvoiceData, type InvoiceInput } from '../lib/billing';
-import { invoiceTotals, round2 } from '../lib/calc';
+import { invoiceTotals, round2, toFeet } from '../lib/calc';
 import { emptyAppData, hydrate, WALK_IN_ID } from '../lib/defaults';
 import {
   completeRedirectSignIn,
@@ -35,6 +35,7 @@ import type {
   Category,
   Customer,
   Expense,
+  FixedSize,
   FramePrice,
   Invoice,
   InvoiceItem,
@@ -96,6 +97,8 @@ interface AppContextValue {
   toggleCategory: (id: string) => ActionResult;
   upsertFrame: (input: Partial<FramePrice> & { name: string }) => ActionResult;
   deleteFrame: (id: string) => ActionResult;
+  upsertFixedSize: (input: Partial<FixedSize> & { categoryId: string }) => ActionResult;
+  deleteFixedSize: (id: string) => ActionResult;
   upsertExpense: (input: Partial<Expense> & { date: string; amount: number }) => ActionResult;
   deleteExpense: (id: string) => ActionResult;
   upsertInvoice: (invoice: Invoice) => void;
@@ -105,6 +108,39 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+/**
+ * Turn a Firestore failure into an actionable, credential-free diagnosis.
+ * The app cannot read the user's console, so the error code is mapped to the
+ * one thing that actually fixes it (rules, session, size, connectivity).
+ */
+export function describeSyncError(error: unknown, payloadBytes = 0): string {
+  const err = error as { code?: string; message?: string };
+  const code = String(err?.code || '').replace(/^firestore\//, '').replace(/^auth\//, 'auth/');
+  const raw = err?.message || 'unknown error';
+  const sizeNote =
+    payloadBytes > 900_000
+      ? ` This device holds about ${Math.round(payloadBytes / 1024)} KB of business data; one Firestore document stops at 1,048,576 bytes.`
+      : '';
+  switch (code) {
+    case 'permission-denied':
+      return `Firestore refused the write (permission-denied). The published rules must allow apps/siragu-flex/accounts/{uid}/** for the signed-in uid.${sizeNote}`;
+    case 'unauthenticated':
+      return 'Firestore did not accept the session (unauthenticated). Sign out, sign in with Google again, then retry.';
+    case 'unavailable':
+      return 'Firestore is unreachable right now (unavailable). Changes stay on this device and sync again automatically.';
+    case 'invalid-argument':
+      return `Firestore rejected the document (invalid-argument): ${raw}${sizeNote}`;
+    case 'resource-exhausted':
+      return `Firestore quota reached (resource-exhausted). Retry later.${sizeNote}`;
+    case 'failed-precondition':
+      return `Firestore is not ready (failed-precondition): ${raw}`;
+    case 'not-found':
+      return 'The Siragu document path was not found (not-found): apps/siragu-flex/accounts/{uid}/app/main in project sk-flex-billing.';
+    default:
+      return `${raw}${code ? ` (${code})` : ''}${sizeNote}`;
+  }
+}
 
 const empty = (): AppData => emptyAppData();
 
@@ -166,8 +202,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSyncState('synced');
       setSyncDetail(`Synced ${new Date().toLocaleTimeString('en-IN')}`);
     } catch (error) {
+      const bytes = (() => {
+        try {
+          return JSON.stringify(dataRef.current).length;
+        } catch {
+          return 0;
+        }
+      })();
       setSyncState('error');
-      setSyncDetail(`Cloud save failed: ${(error as Error).message || 'unknown error'}`);
+      setSyncDetail(`Cloud save failed: ${describeSyncError(error, bytes)}`);
     } finally {
       pushInFlight.current = false;
       if (pendingPush.current) {
@@ -244,7 +287,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           if (!alive) return;
           setSyncState('error');
-          setSyncDetail(`Cloud read failed: ${(error as Error).message || 'unknown error'}`);
+          setSyncDetail(`Cloud read failed: ${describeSyncError(error)}`);
         }
       })();
 
@@ -751,6 +794,93 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  /**
+   * Flex / Star / Vinyl / Sunpack fixed prices. Each product keeps its own list;
+   * a size that already exists for the same product is refused, and editing or
+   * deleting a preset never touches a saved invoice (invoices carry their own
+   * captured rate).
+   */
+  const upsertFixedSize = useCallback(
+    (input: Partial<FixedSize> & { categoryId: string }): ActionResult => {
+      if (readOnlyRef.current) return { ok: false, error: 'Preview mode is read-only.' };
+      const current = dataRef.current;
+      const category = current.categories.find((entry) => entry.id === input.categoryId);
+      if (!category) return { ok: false, error: 'Choose the product for this fixed size.' };
+      const width = Number(input.width);
+      const height = Number(input.height);
+      const price = Number(input.price);
+      const unit = input.unit || 'ft';
+      if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+        return { ok: false, error: 'Enter a width and height greater than zero.' };
+      }
+      if (!Number.isFinite(price) || price <= 0) {
+        return { ok: false, error: 'Enter the fixed selling price per piece.' };
+      }
+      const widthFt = round2(toFeet(width, unit));
+      const heightFt = round2(toFeet(height, unit));
+      const duplicate = current.fixedSizes.find(
+        (entry) =>
+          entry.id !== input.id &&
+          entry.categoryId === input.categoryId &&
+          Math.abs(round2(toFeet(entry.width, entry.unit)) - widthFt) < 0.01 &&
+          Math.abs(round2(toFeet(entry.height, entry.unit)) - heightFt) < 0.01,
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `That size already exists for ${category.name} (${duplicate.width}×${duplicate.height} ${duplicate.unit}). Edit the saved entry instead.`,
+        };
+      }
+      const name = (input.name || '').trim();
+      const now = Date.now();
+      if (input.id) {
+        const existing = current.fixedSizes.find((entry) => entry.id === input.id);
+        if (!existing) return { ok: false, error: 'That fixed size no longer exists.' };
+        const updated: FixedSize = {
+          ...existing,
+          categoryId: input.categoryId,
+          name,
+          width,
+          height,
+          unit,
+          price: round2(price),
+          active: input.active ?? existing.active,
+          updatedAt: now,
+        };
+        commit({
+          ...current,
+          fixedSizes: current.fixedSizes.map((entry) => (entry.id === updated.id ? updated : entry)),
+        });
+        return { ok: true };
+      }
+      const fixedSize: FixedSize = {
+        id: crypto.randomUUID(),
+        categoryId: input.categoryId,
+        name,
+        width,
+        height,
+        unit,
+        price: round2(price),
+        active: input.active ?? true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commit({ ...current, fixedSizes: [...current.fixedSizes, fixedSize] });
+      return { ok: true };
+    },
+    [commit],
+  );
+
+  const deleteFixedSize = useCallback(
+    (id: string): ActionResult => {
+      if (readOnlyRef.current) return { ok: false, error: 'Preview mode is read-only.' };
+      const current = dataRef.current;
+      commit({ ...current, fixedSizes: current.fixedSizes.filter((entry) => entry.id !== id) });
+      return { ok: true };
+    },
+    [commit],
+  );
+
   const upsertExpense = useCallback(
     (input: Partial<Expense> & { date: string; amount: number }): ActionResult => {
       if (readOnlyRef.current) return { ok: false, error: 'Preview mode is read-only.' };
@@ -869,6 +999,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleCategory,
       upsertFrame,
       deleteFrame,
+      upsertFixedSize,
+      deleteFixedSize,
       upsertExpense,
       deleteExpense,
       upsertInvoice,
@@ -906,6 +1038,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleCategory,
       upsertFrame,
       deleteFrame,
+      upsertFixedSize,
+      deleteFixedSize,
       upsertExpense,
       deleteExpense,
       upsertInvoice,

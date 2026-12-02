@@ -10,6 +10,7 @@ import {
   freshItemDraft,
   invoiceDetailPath,
   isBillDirty,
+  tabRate,
   type BillFormValues,
   type BillTab,
   type ItemDraft,
@@ -42,7 +43,7 @@ export function NewBill() {
   const { push } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const { settings, categories, frames, customers, payments } = data;
+  const { settings, categories, frames, customers, payments, fixedSizes } = data;
   const symbol = settings.currencySymbol;
 
   const editing = id ? data.invoices.find((invoice) => invoice.id === id) : undefined;
@@ -110,6 +111,15 @@ export function NewBill() {
   const selectedFrame = frames.find((frame) => frame.id === draft.frameId);
   const categoryRate = isSqftTab ? activeCategory?.ratePerSqft ?? null : null;
 
+  // Saved fixed sizes belong to one product only: switching tabs (or products)
+  // loads that product's own list and its own normal sq.ft rate.
+  const fixedSizesForCategory = useMemo(
+    () => (fixedSizes || []).filter((entry) => entry.active && entry.categoryId === activeCategory?.id),
+    [fixedSizes, activeCategory?.id],
+  );
+  const selectedFixedSize = fixedSizesForCategory.find((entry) => entry.id === draft.fixedSizeId);
+  const isFixedPrice = isSqftTab && Boolean(selectedFixedSize);
+
   useEffect(() => {
     // The draft is preserved when an existing item is loaded for editing.
     if (skipTabReset.current) {
@@ -148,9 +158,44 @@ export function NewBill() {
     const qty = Math.max(0, num(draft.qty));
     const rate = Math.max(0, num(draft.rate));
     const sqft = isSqftTab ? computeSqft(width, height, draft.unit) : 0;
-    const amount = isSqftTab ? round2(sqft * rate * qty) : round2(rate * qty);
+    // A fixed size is priced per piece: the area is shown, never multiplied in.
+    const amount = isSqftTab && !selectedFixedSize ? round2(sqft * rate * qty) : round2(rate * qty);
     return { width, height, qty, rate, sqft, amount };
-  }, [draft.width, draft.height, draft.qty, draft.rate, draft.unit, isSqftTab]);
+  }, [draft.width, draft.height, draft.qty, draft.rate, draft.unit, isSqftTab, selectedFixedSize]);
+
+  /** Choosing a saved size fills width, height, unit and the saved fixed price. */
+  const pickFixedSize = (fixedSizeId: string) => {
+    setItemError(null);
+    const entry = fixedSizesForCategory.find((candidate) => candidate.id === fixedSizeId);
+    if (!entry) {
+      // Back to normal square feet: keep the dimensions, restore the saved rate.
+      setDraft((current) => ({ ...current, fixedSizeId: '', rate: tabRate(tab, categories, frames) }));
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      fixedSizeId: entry.id,
+      width: String(entry.width),
+      height: String(entry.height),
+      unit: entry.unit === 'in' ? 'in' : 'ft',
+      rate: String(entry.price),
+    }));
+  };
+
+  /**
+   * Editing a dimension of a chosen fixed size never keeps the old fixed price:
+   * the line switches to normal square-foot pricing with the product's rate.
+   */
+  const changeDimension = (patch: Partial<Pick<Draft, 'width' | 'height' | 'unit'>>) => {
+    if (!draft.fixedSizeId) {
+      setDraft({ ...draft, ...patch });
+      return;
+    }
+    setItemError(
+      'Dimensions changed — switched to normal square-foot pricing. Choose a fixed size again to use its saved price.',
+    );
+    setDraft({ ...draft, ...patch, fixedSizeId: '', rate: tabRate(tab, categories, frames) });
+  };
 
   const resetDraft = (keepTab = true) => {
     const nextTab = keepTab ? tab : freshBillValues(settings, categories, frames).tab;
@@ -220,8 +265,11 @@ export function NewBill() {
       const item = makeItem({
         id: draft.editingId,
         kind: 'sqft',
+        pricingMethod: selectedFixedSize ? 'fixed' : 'sqft',
+        fixedSizeId: selectedFixedSize?.id,
+        fixedPrice: selectedFixedSize ? draftNumbers.rate : undefined,
         categoryId: activeCategory?.id,
-        productName: draft.name.trim() || activeCategory?.name || 'Printing',
+        productName: draft.name.trim() || selectedFixedSize?.name || activeCategory?.name || 'Printing',
         width: draftNumbers.width,
         height: draftNumbers.height,
         unit: draft.unit,
@@ -262,7 +310,7 @@ export function NewBill() {
     setItems((current) =>
       draft.editingId ? current.map((entry) => (entry.id === draft.editingId ? item : entry)) : [...current, item],
     );
-    if (draft.rememberRate && isSqftTab && activeCategory && draftNumbers.rate > 0) {
+    if (draft.rememberRate && isSqftTab && !isFixedPrice && activeCategory && draftNumbers.rate > 0) {
       setRateUpdates((current) => ({ ...current, [activeCategory.id]: draftNumbers.rate }));
       push(
         `Rate ${money(draftNumbers.rate, symbol)}/sq.ft noted for ${activeCategory.name} — it is saved with the bill.`,
@@ -291,6 +339,7 @@ export function NewBill() {
       rate: String(item.rate || ''),
       design: item.design || '',
       frameId: item.frameId || '',
+      fixedSizeId: item.fixedSizeId || '',
       beading: item.beading || 'None',
       rememberRate: false,
     });
@@ -634,6 +683,39 @@ export function NewBill() {
                   </Field>
                 </div>
               ) : (
+                <>
+                {isSqftTab ? (
+                  <div className="fixed-size-picker">
+                    <Field
+                      label="Fixed size"
+                      hint={
+                        fixedSizesForCategory.length
+                          ? 'Saved prices for this product only'
+                          : 'No fixed sizes saved for this product yet — add them in Products & Rates'
+                      }
+                    >
+                      <Select
+                        value={draft.fixedSizeId}
+                        onChange={(event) => pickFixedSize(event.target.value)}
+                        aria-label={`${activeCategory?.name || 'Product'} fixed size`}
+                      >
+                        <option value="">Custom / Normal Square Feet</option>
+                        {fixedSizesForCategory.map((entry) => (
+                          <option key={entry.id} value={entry.id}>
+                            {entry.width}×{entry.height} {entry.unit === 'in' ? 'in' : 'ft'} — {money(entry.price, symbol)}
+                            {entry.name ? ` (${entry.name})` : ''}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    {selectedFixedSize ? (
+                      <p className="fixed-size-note">
+                        Fixed price {money(draftNumbers.rate, symbol)} per piece × {draftNumbers.qty || 1} ={' '}
+                        <strong>{money(draftNumbers.amount, symbol)}</strong> · square feet are not charged again
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="form-grid compact">
                   <Field label="Width">
                     <Input
@@ -641,7 +723,7 @@ export function NewBill() {
                       min="0"
                       step="0.01"
                       value={draft.width}
-                      onChange={(event) => setDraft({ ...draft, width: event.target.value })}
+                      onChange={(event) => changeDimension({ width: event.target.value })}
                       placeholder="0"
                     />
                   </Field>
@@ -651,14 +733,14 @@ export function NewBill() {
                       min="0"
                       step="0.01"
                       value={draft.height}
-                      onChange={(event) => setDraft({ ...draft, height: event.target.value })}
+                      onChange={(event) => changeDimension({ height: event.target.value })}
                       placeholder="0"
                     />
                   </Field>
                   <Field label="Unit">
                     <Select
                       value={draft.unit}
-                      onChange={(event) => setDraft({ ...draft, unit: event.target.value as 'ft' | 'in' })}
+                      onChange={(event) => changeDimension({ unit: event.target.value as 'ft' | 'in' })}
                     >
                       <option value="ft">Feet</option>
                       <option value="in">Inches</option>
@@ -674,13 +756,21 @@ export function NewBill() {
                     />
                   </Field>
                   <Field
-                    label={isSqftTab ? `Rate per sq.ft (${symbol})` : `Price (${symbol})`}
-                    hint={
-                      isSqftTab && !categoryRate
-                        ? 'No saved rate — enter your selling rate for this bill'
+                    label={
+                      isFixedPrice
+                        ? `Fixed price per piece (${symbol})`
                         : isSqftTab
-                          ? 'Loaded from Products & Rates'
-                          : undefined
+                          ? `Rate per sq.ft (${symbol})`
+                          : `Price (${symbol})`
+                    }
+                    hint={
+                      isFixedPrice
+                        ? 'From the saved fixed size — adjust here only if this bill differs'
+                        : isSqftTab && !categoryRate
+                          ? 'No saved rate — enter your selling rate for this bill'
+                          : isSqftTab
+                            ? 'Loaded from Products & Rates'
+                            : undefined
                     }
                   >
                     <Input
@@ -700,6 +790,7 @@ export function NewBill() {
                     />
                   </Field>
                 </div>
+                </>
               )}
 
               {isFrameTab ? (
@@ -716,19 +807,23 @@ export function NewBill() {
               ) : (
                 <div className="calc-note">
                   <strong>
-                    {isSqftTab
-                      ? `${draftNumbers.width || 0}×${draftNumbers.height || 0} ${draft.unit} = ${draftNumbers.sqft.toFixed(3)} sq.ft × ${money(draftNumbers.rate, symbol)} × ${draftNumbers.qty || 1} = ${money(draftNumbers.amount, symbol)}`
-                      : `${draftNumbers.qty || 1} × ${money(draftNumbers.rate, symbol)} = ${money(draftNumbers.amount, symbol)}`}
+                    {isFixedPrice
+                      ? `${draftNumbers.width || 0}×${draftNumbers.height || 0} ${draft.unit} · fixed ${money(draftNumbers.rate, symbol)} × ${draftNumbers.qty || 1} = ${money(draftNumbers.amount, symbol)}`
+                      : isSqftTab
+                        ? `${draftNumbers.width || 0}×${draftNumbers.height || 0} ${draft.unit} = ${draftNumbers.sqft.toFixed(3)} sq.ft × ${money(draftNumbers.rate, symbol)} × ${draftNumbers.qty || 1} = ${money(draftNumbers.amount, symbol)}`
+                        : `${draftNumbers.qty || 1} × ${money(draftNumbers.rate, symbol)} = ${money(draftNumbers.amount, symbol)}`}
                   </strong>
                   <span>
-                    {isSqftTab
-                      ? 'Area = width (ft) × height (ft), then × rate × quantity.'
-                      : 'Custom price you enter yourself — no sq.ft calculation.'}
+                    {isFixedPrice
+                      ? 'Fixed size pricing: price per piece × quantity. Square feet are not multiplied in again.'
+                      : isSqftTab
+                        ? 'Area = width (ft) × height (ft), then × rate × quantity.'
+                        : 'Custom price you enter yourself — no sq.ft calculation.'}
                   </span>
                 </div>
               )}
 
-              {isSqftTab && activeCategory && draftNumbers.rate > 0 && Number(draft.rate) !== (categoryRate ?? 0) ? (
+              {isSqftTab && !isFixedPrice && activeCategory && draftNumbers.rate > 0 && Number(draft.rate) !== (categoryRate ?? 0) ? (
                 <label className="remember-rate">
                   <input
                     type="checkbox"
@@ -766,9 +861,9 @@ export function NewBill() {
                       <div className="item-line-main">
                         <strong>{item.productName}</strong>
                         <span>
-                          {item.kind === 'sqft'
+                          {item.kind === 'sqft' && item.pricingMethod !== 'fixed'
                             ? `${item.width}×${item.height} ${item.unit} · ${item.sqft.toFixed(3)} sq.ft · ${money(item.rate, symbol)}/sq.ft · ${item.quantity}`
-                            : `${item.width}×${item.height} ${item.unit} · ${item.quantity} × ${money(item.rate, symbol)}`}
+                            : `${item.width}×${item.height} ${item.unit} · ${item.pricingMethod === 'fixed' && item.kind === 'sqft' ? 'fixed size · ' : ''}${item.quantity} × ${money(item.rate, symbol)}`}
                           {item.beading ? ` · Beading ${item.beading}` : ''}
                           {item.design ? ` · ${item.design}` : ''}
                         </span>

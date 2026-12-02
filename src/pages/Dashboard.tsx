@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { invoiceTotals } from '../lib/calc';
 import { assetUrl } from '../lib/assets';
+import { cashSummaryForDay } from '../lib/cash';
 import { formatDate, money, monthKey, todayISO } from '../lib/format';
 import { useApp } from '../state/AppContext';
 import { Badge, Card, Icon, Segmented, StatCard } from '../components/ui';
@@ -33,8 +34,14 @@ export function Dashboard() {
     const collectedToday = payments.filter(
       (payment) => payment.date === today && payment.amount > 0 && payment.source !== 'advance-adjust',
     );
-    const cashToday = collectedToday.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amount, 0);
     const upiToday = collectedToday.filter((p) => p.method === 'upi').reduce((sum, p) => sum + p.amount, 0);
+
+    // Cash in hand comes from real payment records minus cash expenses, never
+    // from invoice totals and never reduced by a UPI/bank expense.
+    const cashTodaySummary = cashSummaryForDay(data, today);
+    const cashToday = cashTodaySummary.cashCollected;
+    const cashExpensesToday = cashTodaySummary.cashExpenses;
+    const netCashToday = cashTodaySummary.netCash;
 
     const monthSales = active
       .filter((invoice) => monthKey(invoice.date) === month)
@@ -55,6 +62,8 @@ export function Dashboard() {
       todayCount: todayInvoices.length,
       todayPaid,
       cashToday,
+      cashExpensesToday,
+      netCashToday,
       upiToday,
       monthSales,
       monthExpenses,
@@ -62,7 +71,7 @@ export function Dashboard() {
       credit,
       customers: customers.length,
     };
-  }, [expenses, invoices, payments, customers.length]);
+  }, [data, expenses, invoices, payments, customers]);
 
   const trendPoints = useMemo(() => buildTrend(trend, invoices, payments), [trend, invoices, payments]);
 
@@ -120,7 +129,13 @@ export function Dashboard() {
           icon="bill"
         />
         <StatCard label="Bills Today" value={String(stats.todayCount)} sub="Saved invoices" icon="invoices" />
-        <StatCard label="Cash Received" value={money(stats.cashToday, symbol)} sub="Cash collections" tone="success" icon="payments" />
+        <CashInHandCard
+          net={stats.netCashToday}
+          gross={stats.cashToday}
+          expenses={stats.cashExpensesToday}
+          symbol={symbol}
+          onOpenExpenses={() => navigate(`/expenses?from=${todayISO()}&to=${todayISO()}`)}
+        />
         <StatCard label="UPI Received" value={money(stats.upiToday, symbol)} sub="UPI collections" tone="primary" icon="qr" />
         <StatCard label="Credit / Pending" value={money(stats.credit, symbol)} sub="Today's unpaid balance" tone="warning" icon="ledger" />
         <StatCard label="Total Customers" value={String(stats.customers)} sub="All customers" icon="customers" />
@@ -245,6 +260,57 @@ export function Dashboard() {
         )}
       </Card>
     </>
+  );
+}
+
+/**
+ * Cash in Hand: gross cash received today, cash expenses and the net left over.
+ * The expense line is clickable and opens Expenses filtered to the same day.
+ * This is today's cash movement (opening cash is not tracked) — never profit.
+ */
+function CashInHandCard({
+  net,
+  gross,
+  expenses,
+  symbol,
+  onOpenExpenses,
+}: {
+  net: number;
+  gross: number;
+  expenses: number;
+  symbol: string;
+  onOpenExpenses: () => void;
+}) {
+  return (
+    <div className={`stat cash-card ${net < 0 ? 'cash-negative' : 'stat-success'}`.trim()}>
+      <div className="stat-top">
+        <span className="stat-label">Cash in Hand · Net Cash</span>
+        <span className="stat-icon">
+          <Icon name="payments" size={16} />
+        </span>
+      </div>
+      <div className="stat-value">{money(net, symbol)}</div>
+      <div className="stat-sub">Today's net cash movement · opening cash not tracked</div>
+      <dl className="cash-breakdown">
+        <div>
+          <dt>Gross cash received</dt>
+          <dd>{money(gross, symbol)}</dd>
+        </div>
+        <div>
+          <dt>
+            <button type="button" className="link-btn" onClick={onOpenExpenses}>
+              Cash expenses{expenses > 0 ? ` (${money(expenses, symbol)})` : ''} − view
+            </button>
+          </dt>
+          <dd>{expenses > 0 ? `− ${money(expenses, symbol)}` : money(0, symbol)}</dd>
+        </div>
+        <div className="cash-net-row">
+          <dt>Net cash in hand</dt>
+          <dd>{money(net, symbol)}</dd>
+        </div>
+      </dl>
+      {net < 0 ? <p className="cash-warning">Cash spent is more than cash received today.</p> : null}
+    </div>
   );
 }
 

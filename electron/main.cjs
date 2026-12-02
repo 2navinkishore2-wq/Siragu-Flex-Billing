@@ -341,6 +341,7 @@ function filtersFor(name, mime) {
   if (ext === 'jpg' || ext === 'jpeg') return [{ name: 'JPEG image', extensions: ['jpg', 'jpeg'] }];
   if (ext === 'json') return [{ name: 'JSON file', extensions: ['json'] }];
   if (ext === 'csv') return [{ name: 'CSV file', extensions: ['csv'] }];
+  if (ext === 'xlsx') return [{ name: 'Excel workbook', extensions: ['xlsx'] }];
   return [{ name: 'All files', extensions: ['*'] }];
 }
 

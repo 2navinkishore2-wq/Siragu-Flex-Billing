@@ -1,6 +1,6 @@
 import type { AppData, Category, Product, Settings } from './types';
 
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.0.3';
 export const SCHEMA_VERSION = 1;
 
 /** Pseudo customer id used for walk-in bills that must not create a customer record. */
@@ -93,6 +93,7 @@ export function emptyAppData(): AppData {
     invoices: [],
     payments: [],
     expenses: [],
+    fixedSizes: [],
     meta: { createdAt: now, updatedAt: now, deviceId: deviceId() },
   };
 }
@@ -118,6 +119,9 @@ export function hydrate(data: Partial<AppData> | null | undefined): AppData {
     invoices: Array.isArray(data.invoices) ? data.invoices : [],
     payments: Array.isArray(data.payments) ? data.payments : [],
     expenses: Array.isArray(data.expenses) ? data.expenses : [],
+    // Saved fixed sizes are additive: documents written before 1.0.3 simply
+    // load with an empty list, and nothing else about them changes.
+    fixedSizes: Array.isArray(data.fixedSizes) ? data.fixedSizes : [],
     meta: { ...base.meta, ...(data.meta || {}) },
   };
 }

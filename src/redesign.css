@@ -1561,3 +1561,283 @@ img {
     margin: 0;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* 1.0.3 — Cash in Hand, fixed-size pricing and the Owner Report       */
+/* ------------------------------------------------------------------ */
+
+.cash-card {
+  background: linear-gradient(160deg, #f0fdf4 0%, #ffffff 70%);
+  border-color: #bbf7d0;
+}
+.cash-card.cash-negative {
+  background: linear-gradient(160deg, #fef2f2 0%, #ffffff 70%);
+  border-color: #fecaca;
+}
+.cash-breakdown {
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  border-top: 1px dashed var(--line, #e2e8f0);
+  padding-top: 7px;
+}
+.cash-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.cash-breakdown dt {
+  color: var(--muted, #64748b);
+  margin: 0;
+}
+.cash-breakdown dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cash-breakdown .cash-net-row dt,
+.cash-breakdown .cash-net-row dd {
+  font-weight: 700;
+  color: var(--ink, #0f172a);
+}
+.cash-breakdown .link-btn {
+  font-size: 11.5px;
+  padding: 0;
+  text-align: left;
+}
+.cash-warning {
+  margin: 7px 0 0;
+  font-size: 11px;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.fixed-size-picker {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #dbeafe;
+  background: #f5f9ff;
+  border-radius: 10px;
+}
+.fixed-size-note {
+  margin: 0;
+  font-size: 12px;
+  color: #1e3a8a;
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+.toolbar-grow {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+/* Owner report on screen — same structure as the PDF pages. */
+.owner-report {
+  background: #fff;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 14px;
+  padding: 22px 24px;
+  box-shadow: 0 10px 30px rgb(15 23 42 / 6%);
+  color: #0f172a;
+}
+.or-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 2px solid #1d4ed8;
+  padding-bottom: 12px;
+  flex-wrap: wrap;
+}
+.or-brand {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.or-logo {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.or-brand h2 {
+  margin: 0;
+  font-size: 19px;
+  color: #132a63;
+}
+.or-brand p {
+  margin: 2px 0;
+  font-size: 12px;
+  color: #475569;
+}
+.or-brand-en {
+  font-weight: 700;
+  color: #1d4ed8 !important;
+}
+.or-head-right {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+  font-size: 12px;
+  color: #475569;
+}
+.or-head-right strong {
+  font-size: 15px;
+  color: #0f172a;
+}
+.or-section {
+  margin-top: 18px;
+}
+.or-section h3 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: #1d4ed8;
+  border-bottom: 1px solid #dbeafe;
+  padding-bottom: 5px;
+}
+.or-note {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+.or-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 8px;
+}
+.or-kpi {
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  display: grid;
+  gap: 2px;
+}
+.or-kpi span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+.or-kpi strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.or-kpi-primary strong { color: #1d4ed8; }
+.or-kpi-success strong { color: #15803d; }
+.or-kpi-warning strong { color: #b45309; }
+.or-kpi-danger strong { color: #b91c1c; }
+.or-table {
+  font-size: 12.5px;
+}
+.or-table tfoot td {
+  font-weight: 700;
+  background: #eff6ff;
+  border-top: 1px solid #bfdbfe;
+}
+.or-method-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.or-method-totals span {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: #f8fafc;
+  color: #475569;
+}
+.or-method-totals strong {
+  color: #0f172a;
+  margin-left: 5px;
+}
+.or-method-total {
+  border-color: #bfdbfe !important;
+  background: #eff6ff !important;
+}
+.or-cash {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.or-cash dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.or-cash dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #eef2f7;
+  padding: 5px 0;
+  font-size: 12.5px;
+}
+.or-cash dt {
+  color: #475569;
+  margin: 0;
+}
+.or-cash dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.or-net {
+  border: 2px solid #1d4ed8;
+  border-radius: 12px;
+  background: #eff6ff;
+  padding: 12px 14px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+}
+.or-net span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+.or-net strong {
+  font-size: 26px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+.or-net small {
+  font-size: 10.5px;
+  color: #475569;
+}
+.or-net.is-negative {
+  border-color: #b91c1c;
+  background: #fef2f2;
+}
+.or-net.is-negative span { color: #991b1b; }
+.or-foot {
+  margin-top: 18px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+@media (max-width: 860px) {
+  .or-cash {
+    grid-template-columns: 1fr;
+  }
+  .or-head-right {
+    text-align: left;
+  }
+  .owner-report {
+    padding: 16px;
+  }
+}

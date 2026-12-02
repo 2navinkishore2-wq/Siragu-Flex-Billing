@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { assetUrl } from '../lib/assets';
+import { APP_VERSION } from '../lib/defaults';
 import { getPrinterStatus } from '../lib/platform';
 import { useApp } from '../state/AppContext';
 import { Badge, Icon } from './ui';
@@ -174,7 +175,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <Icon name="logout" size={16} />
             </button>
           </div>
-          <p className="sidebar-version">Version 1.0.1 · {mode === 'preview' ? 'Preview' : 'Local + cloud'}</p>
+          <p className="sidebar-version">Version {APP_VERSION} · {mode === 'preview' ? 'Preview' : 'Local + cloud'}</p>
         </div>
       </aside>
 

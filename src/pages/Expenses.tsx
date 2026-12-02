@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { downloadBlob, formatDate, money, paymentMethodLabel, todayISO } from '../lib/format';
+import { inPeriod, longDate } from '../lib/period';
 import type { Expense, PaymentMethod } from '../lib/types';
 import { useApp } from '../state/AppContext';
 import { useToast } from '../state/ToastContext';
@@ -43,7 +45,15 @@ export function Expenses() {
   const { expenses, settings } = data;
   const symbol = settings.currencySymbol;
 
-  const [month, setMonth] = useState(todayISO().slice(0, 7));
+  // The dashboard's Cash in Hand card opens this page filtered to the same
+  // period, so the cash expenses shown there can be inspected line by line.
+  const [params] = useSearchParams();
+  const fromParam = params.get('from') || '';
+  const toParam = params.get('to') || '';
+  const [range, setRange] = useState<{ from: string; to: string } | null>(
+    fromParam || toParam ? { from: fromParam, to: toParam } : null,
+  );
+  const [month, setMonth] = useState((toParam || fromParam || todayISO()).slice(0, 7));
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Expense | null>(null);
@@ -51,10 +61,16 @@ export function Expenses() {
   const rows = useMemo(
     () =>
       [...expenses]
-        .filter((expense) => !month || expense.date.slice(0, 7) === month)
+        .filter((expense) => (range ? inPeriod(expense.date, range) : !month || expense.date.slice(0, 7) === month))
         .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1)),
-    [expenses, month],
+    [expenses, month, range],
   );
+
+  const periodLabel = range
+    ? range.from === range.to
+      ? longDate(range.from)
+      : `${longDate(range.from)} – ${longDate(range.to)}`
+    : '';
 
   const totals = useMemo(() => {
     const today = todayISO();
@@ -132,8 +148,30 @@ export function Expenses() {
         }
       />
 
+      {range ? (
+        <div className="alert alert-info">
+          <Icon name="reports" />
+          <div>
+            <strong>Showing {periodLabel}</strong>
+            <p>
+              {range.from === range.to ? 'Expenses for this day only.' : 'Expenses inside this date range only.'} Cash
+              expenses here are the ones deducted from Net Cash in Hand.
+            </p>
+          </div>
+          <button type="button" className="link-btn" onClick={() => setRange(null)}>
+            Show month instead
+          </button>
+        </div>
+      ) : null}
+
       <div className="stat-grid">
-        <StatCard label="This month" value={money(totals.month, symbol)} tone="warning" icon="expenses" sub={`${rows.length} entries`} />
+        <StatCard
+          label={range ? 'Selected period' : 'This month'}
+          value={money(totals.month, symbol)}
+          tone="warning"
+          icon="expenses"
+          sub={`${rows.length} entries${range ? ` · ${periodLabel}` : ''}`}
+        />
         <StatCard label="Today" value={money(totals.today, symbol)} />
         <StatCard label="All time" value={money(totals.all, symbol)} sub="Recorded expenses only" />
       </div>
@@ -141,12 +179,22 @@ export function Expenses() {
       <Card>
         <div className="toolbar">
           <Field label="Month">
-            <Input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+            <Input
+              type="month"
+              value={month}
+              onChange={(event) => {
+                setMonth(event.target.value);
+                setRange(null);
+              }}
+            />
           </Field>
           <Button
             size="sm"
             icon="refresh"
-            onClick={() => setMonth(todayISO().slice(0, 7))}
+            onClick={() => {
+              setMonth(todayISO().slice(0, 7));
+              setRange(null);
+            }}
             style={{ alignSelf: 'flex-end' }}
           >
             Current month

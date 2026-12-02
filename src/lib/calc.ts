@@ -6,6 +6,7 @@ import type {
   InvoiceItem,
   InvoiceTotals,
   Payment,
+  PricingMethod,
 } from './types';
 
 export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -81,16 +82,31 @@ export function computeSqft(width: number, height: number, unit: DimensionUnit):
   return round3(w * h);
 }
 
-/** Amount = sqft x rate x quantity (or fixed price x quantity for frame/manual). */
+/**
+ * The pricing method a line was billed with. Historical invoices (before 1.0.3)
+ * did not store it, so it is derived from the item kind exactly as it was
+ * calculated at the time — old bills are never recalculated.
+ */
+export function itemPricingMethod(item: { kind: InvoiceItem['kind']; pricingMethod?: PricingMethod }): PricingMethod {
+  if (item.pricingMethod === 'sqft' || item.pricingMethod === 'fixed') return item.pricingMethod;
+  return item.kind === 'sqft' ? 'sqft' : 'fixed';
+}
+
+/**
+ * Amount = sqft x rate x quantity for square-foot pricing, or
+ * fixed price per piece x quantity for fixed-size / frame / manual lines.
+ * A fixed price is never multiplied by the area again.
+ */
 export function computeItemAmount(item: {
   kind: InvoiceItem['kind'];
   sqft: number;
   rate: number;
   quantity: number;
+  pricingMethod?: PricingMethod;
 }): number {
   const qty = Number.isFinite(item.quantity) ? item.quantity : 0;
-  if (item.kind === 'sqft') return round2(item.sqft * item.rate * qty);
-  return round2(item.rate * qty);
+  if (itemPricingMethod(item) === 'fixed') return round2(item.rate * qty);
+  return round2(item.sqft * item.rate * qty);
 }
 
 export function invoiceTotals(invoice: Invoice, payments: Payment[]): InvoiceTotals {
@@ -170,6 +186,9 @@ export function makeItem(partial: Partial<InvoiceItem>): InvoiceItem {
     design: partial.design || '',
     frameId: partial.frameId,
     beading: partial.beading,
+    pricingMethod: partial.pricingMethod ?? (kind === 'sqft' ? 'sqft' : 'fixed'),
+    fixedSizeId: partial.fixedSizeId,
+    fixedPrice: partial.fixedPrice,
     amount: 0,
   };
   item.amount = computeItemAmount(item);
@@ -178,10 +197,13 @@ export function makeItem(partial: Partial<InvoiceItem>): InvoiceItem {
 
 export function recomputeItem(item: InvoiceItem): InvoiceItem {
   const unit = normalizeUnit(item.unit);
-  const sqft = item.kind === 'sqft' ? computeSqft(item.width, item.height, unit) : 0;
+  // The area is still recorded for a fixed-size line (it describes the piece),
+  // but it never takes part in the amount.
+  const sqft = item.kind === 'sqft' || item.kind === 'frame' ? computeSqft(item.width, item.height, unit) : 0;
   const next: InvoiceItem = {
     ...item,
     unit,
+    pricingMethod: itemPricingMethod(item),
     widthFt: round3(toFeet(item.width, unit)),
     heightFt: round3(toFeet(item.height, unit)),
     sqft,

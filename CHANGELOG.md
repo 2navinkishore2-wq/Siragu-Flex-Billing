@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.0.3 – Cash in hand, detailed Owner Report, fixed-size prices
+
+Cash now reflects what is actually left after expenses, the day-end report is a
+complete owner pack with daily/monthly/yearly/custom periods and CSV/XLSX/PDF
+exports, and Flex, Star, Vinyl and Sunpack can each keep a saved fixed-size
+price list next to their normal square-foot rate.
+
+### Money
+- Dashboard “Cash Received” is now **Cash in Hand / Net Cash**: gross cash
+  received, cash expenses and the net left over, with a link that opens Expenses
+  filtered to the same day.
+- Net cash = cash collections − cash expenses − cash refunds, calculated from
+  payment records only. UPI and bank expenses never reduce cash, an expense is
+  never deducted twice, and a negative figure is shown as negative.
+- Business dates now use Asia/Kolkata everywhere (previously UTC, which shifted
+  bills made between 00:00 and 05:30 IST into the previous day).
+
+### Owner Report
+- Periods: Daily (today / yesterday / any date), Monthly (any month and year),
+  Yearly, and Custom from–to. Both end dates are included and every section and
+  export uses the same period.
+- Sections A–F: business summary, bill amount details, customer outstanding,
+  payment collections, detailed expenses (the owner’s exact expense names) and
+  the final cash summary. Product sizes/rates stay off this report.
+- Exports: CSV, real formatted .xlsx workbook (five sheets), A4 PDF, Share and
+  Print. Named walk-in customers keep the name saved on the bill.
+
+### Fixed-size pricing
+- Flex, Star, Vinyl and Sunpack each have their own fixed-size price list in
+  Products & Rates (add/edit/delete/search, active flag, duplicate sizes refused).
+- New Bill shows a Fixed Size selector above width/height; choosing one fills the
+  size, unit and saved price and bills price × quantity. Square feet are never
+  multiplied in again, and editing a dimension switches back to sq.ft pricing.
+- Each invoice line now records the pricing method and the price used, so later
+  preset edits never change an old bill. Frame pricing and normal sq.ft pricing
+  are unchanged.
+
+### Fixes
+- The sidebar version label was hardcoded to “1.0.1”; it now reads the real build
+  version (this is why a 1.0.2 install still showed 1.0.1).
+- Cloud sync failures now report an actionable cause (permission-denied rules,
+  unauthenticated session, unreachable Firestore, oversized document, quota)
+  instead of a bare error string.
+
 ## 1.0.2 – Google session now survives app restarts
 
 Fixed the login loop where the Windows EXE asked for Google sign-in on every

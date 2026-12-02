@@ -79,7 +79,7 @@ export function InvoicePaper({ invoice, settings, payments, logoUrl, className =
             <th className="col-size">Size</th>
             <th className="col-num">Sq.ft</th>
             <th className="col-num">Qty</th>
-            {showRate ? <th className="col-num">Rate</th> : null}
+            {showRate ? <th className="col-num">Rate / Price</th> : null}
             <th className="col-num">Amount</th>
           </tr>
         </thead>
@@ -89,6 +89,9 @@ export function InvoicePaper({ invoice, settings, payments, logoUrl, className =
               <td className="col-index">{index + 1}</td>
               <td>
                 <strong>{item.productName}</strong>
+                {item.pricingMethod === 'fixed' && item.kind === 'sqft' ? (
+                  <span className="paper-design">Fixed size pricing · {item.width}×{item.height} {item.unit}</span>
+                ) : null}
                 {item.beading ? <span className="paper-design">Beading: {item.beading}</span> : null}
                 {item.design ? <span className="paper-design">{item.design}</span> : null}
               </td>
@@ -104,7 +107,9 @@ export function InvoicePaper({ invoice, settings, payments, logoUrl, className =
                   '—'
                 )}
               </td>
-              <td className="col-num">{item.kind === 'sqft' ? item.sqft.toFixed(3) : '—'}</td>
+              <td className="col-num">
+                {item.kind === 'sqft' && item.pricingMethod !== 'fixed' ? item.sqft.toFixed(3) : '—'}
+              </td>
               <td className="col-num">{item.quantity}</td>
               {showRate ? <td className="col-num">{fmt(item.rate)}</td> : null}
               <td className="col-num">{fmt(item.amount)}</td>

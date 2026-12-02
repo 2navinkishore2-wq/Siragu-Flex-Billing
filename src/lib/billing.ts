@@ -257,6 +257,8 @@ export interface ItemDraft {
   rate: string;
   design: string;
   frameId: string;
+  /** Saved fixed size selected for Flex/Star/Vinyl/Sunpack; '' = normal sq.ft. */
+  fixedSizeId: string;
   beading: string;
   rememberRate: boolean;
 }
@@ -291,6 +293,7 @@ export function emptyItemDraft(): ItemDraft {
     rate: '',
     design: '',
     frameId: '',
+    fixedSizeId: '',
     beading: 'None',
     rememberRate: false,
   };

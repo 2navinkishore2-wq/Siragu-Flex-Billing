@@ -1,6 +1,8 @@
 export type DimensionUnit = 'ft' | 'in' | 'cm' | 'mm';
 export type PaymentMethod = 'cash' | 'upi' | 'bank' | 'credit' | 'advance';
 export type ItemKind = 'sqft' | 'frame' | 'manual';
+/** How a line was priced: normal square feet, or a saved fixed size. */
+export type PricingMethod = 'sqft' | 'fixed';
 export type PageKey =
   | 'dashboard'
   | 'new-bill'
@@ -51,6 +53,26 @@ export interface FramePrice {
   updatedAt: number;
 }
 
+/**
+ * A saved fixed-size price for Flex, Star, Vinyl or Sunpack. Kept separate from
+ * FramePrice so the existing frame price list is never touched.
+ */
+export interface FixedSize {
+  id: string;
+  /** Product category (Flex, Star, Vinyl, Sunpack) this size belongs to. */
+  categoryId: string;
+  /** Optional owner-supplied preset name. */
+  name: string;
+  width: number;
+  height: number;
+  unit: DimensionUnit;
+  /** Selling price per piece — never per square foot. */
+  price: number;
+  active: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Customer {
   id: string;
   name: string;
@@ -81,6 +103,12 @@ export interface InvoiceItem {
   frameId?: string;
   /** Frame beading choice recorded on the invoice (e.g. "1 inch"). */
   beading?: string;
+  /** Pricing method actually used. Missing on pre-1.0.3 invoices (derived from kind). */
+  pricingMethod?: PricingMethod;
+  /** Saved fixed size that was chosen, when pricingMethod is 'fixed'. */
+  fixedSizeId?: string;
+  /** Fixed price per piece captured at billing time. */
+  fixedPrice?: number;
   amount: number;
 }
 
@@ -172,6 +200,8 @@ export interface AppData {
   invoices: Invoice[];
   payments: Payment[];
   expenses: Expense[];
+  /** Saved fixed-size prices for Flex, Star, Vinyl and Sunpack. */
+  fixedSizes: FixedSize[];
   meta: {
     createdAt: number;
     updatedAt: number;
